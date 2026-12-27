@@ -6,7 +6,7 @@ use rustc_attr_ir::{Attribute, AttributeKind};
 use rustc_errors::Applicability;
 use rustc_hir::Item;
 use rustc_lint::{LateContext, LateLintPass, LintContext as _, declare_lint_pass};
-use rustc_span::Span;
+use rustc_span::{SourceFileAndLine, Span};
 
 declare_clippy_lint! {
     /// ### What it does
@@ -68,11 +68,15 @@ impl<'tcx> LateLintPass<'tcx> for FourForwardSlashes {
             .fold(item.span.shrink_to_lo(), |span, doc_comment_span| {
                 span.to(doc_comment_span)
             });
-        let (Some(file), _, _, end_line, _) = sm.span_to_location_info(span) else {
+        let Ok(SourceFileAndLine {
+            sf: file,
+            line: end_line,
+        }) = sm.lookup_line(span.hi())
+        else {
             return;
         };
         let mut bad_comments = vec![];
-        for line in (0..end_line.saturating_sub(1)).rev() {
+        for line in (0..end_line).rev() {
             let Some(contents) = file.get_line(line).map(|c| c.trim().to_owned()) else {
                 return;
             };
