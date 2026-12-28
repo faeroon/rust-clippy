@@ -54,3 +54,7 @@ fn inner_doc() {
     //// I am not a doc comment!
     //! inner doc comment
 }
+
+//// one_line_mod doc comment
+//~^ four_forward_slashes
+mod one_line_mod { static _STR: &str = "test"; }

@@ -1,12 +1,13 @@
 use clippy_utils::diagnostics::span_lint_and_then;
-use clippy_utils::source::SpanExt as _;
+use clippy_utils::source::{HasSourceMap as _, SpanExt as _};
 use itertools::Itertools as _;
 use rustc_ast::AttrStyle;
 use rustc_attr_ir::{Attribute, AttributeKind};
 use rustc_errors::Applicability;
 use rustc_hir::Item;
-use rustc_lint::{LateContext, LateLintPass, LintContext as _, declare_lint_pass};
-use rustc_span::{SourceFileAndLine, Span};
+use rustc_lint::{LateContext, LateLintPass, LintContext as _};
+use rustc_lint_defs::impl_lint_pass;
+use rustc_span::{BytePos, SourceFileAndLine, Span};
 use std::borrow::Cow;
 use std::ops::Range;
 
@@ -39,7 +40,12 @@ declare_clippy_lint! {
     "comments with 4 forward slashes (`////`) likely intended to be doc comments (`///`)"
 }
 
-declare_lint_pass!(FourForwardSlashes => [FOUR_FORWARD_SLASHES]);
+impl_lint_pass!(FourForwardSlashes => [FOUR_FORWARD_SLASHES]);
+
+#[derive(Default)]
+pub struct FourForwardSlashes {
+    last_checked_line: Option<Range<BytePos>>,
+}
 
 struct BadDocComment<'a> {
     original: Cow<'a, str>,
@@ -55,10 +61,23 @@ impl BadDocComment<'_> {
 
 impl<'tcx> LateLintPass<'tcx> for FourForwardSlashes {
     fn check_item(&mut self, cx: &LateContext<'tcx>, item: &'tcx Item<'tcx>) {
-        if item.span.from_expansion() {
+        if item.span.from_expansion()
+            || self
+                .last_checked_line
+                .as_ref()
+                .is_some_and(|line| line.contains(&item.span.lo()))
+        {
             return;
         }
         let sm = cx.sess().source_map();
+        let Ok(SourceFileAndLine {
+            sf: file,
+            line: end_line,
+        }) = sm.lookup_line(item.span.lo())
+        else {
+            return;
+        };
+        self.last_checked_line = Some(file.line_bounds(end_line));
         let mut span = cx
             .tcx
             .hir_attrs(item.hir_id())
@@ -82,13 +101,6 @@ impl<'tcx> LateLintPass<'tcx> for FourForwardSlashes {
             .fold(item.span.shrink_to_lo(), |span, doc_comment_span| {
                 span.to(doc_comment_span)
             });
-        let Ok(SourceFileAndLine {
-            sf: file,
-            line: end_line,
-        }) = sm.lookup_line(span.hi())
-        else {
-            return;
-        };
         let mut bad_comments = vec![];
         for line in (0..end_line).rev() {
             let Some(raw_contents) = file.get_line(line) else {

@@ -76,5 +76,20 @@ LL -
 LL + /// not very start of contents
    |
 
-error: aborting due to 5 previous errors
+error: this item has comments with 4 forward slashes (`////`). These look like doc comments, but they aren't
+  --> tests/ui/four_forward_slashes.rs:58:1
+   |
+LL | / //// one_line_mod doc comment
+LL | |
+LL | | mod one_line_mod { static _STR: &str = "test"; }
+   | |_^
+   |
+help: make this a doc comment by removing one `/`
+   |
+LL - //// one_line_mod doc comment
+LL -
+LL + /// one_line_mod doc comment
+   |
+
+error: aborting due to 6 previous errors
 
