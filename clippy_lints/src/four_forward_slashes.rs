@@ -7,6 +7,8 @@ use rustc_errors::Applicability;
 use rustc_hir::Item;
 use rustc_lint::{LateContext, LateLintPass, LintContext as _, declare_lint_pass};
 use rustc_span::{SourceFileAndLine, Span};
+use std::borrow::Cow;
+use std::ops::Range;
 
 declare_clippy_lint! {
     /// ### What it does
@@ -38,6 +40,18 @@ declare_clippy_lint! {
 }
 
 declare_lint_pass!(FourForwardSlashes => [FOUR_FORWARD_SLASHES]);
+
+struct BadDocComment<'a> {
+    original: Cow<'a, str>,
+    span: Span,
+    sugg_range: Range<usize>,
+}
+
+impl BadDocComment<'_> {
+    fn suggestion(&self) -> &str {
+        &self.original[self.sugg_range.clone()]
+    }
+}
 
 impl<'tcx> LateLintPass<'tcx> for FourForwardSlashes {
     fn check_item(&mut self, cx: &LateContext<'tcx>, item: &'tcx Item<'tcx>) {
@@ -77,9 +91,15 @@ impl<'tcx> LateLintPass<'tcx> for FourForwardSlashes {
         };
         let mut bad_comments = vec![];
         for line in (0..end_line).rev() {
-            let Some(contents) = file.get_line(line).map(|c| c.trim().to_owned()) else {
+            let Some(raw_contents) = file.get_line(line) else {
                 return;
             };
+
+            let trim_start_idx = raw_contents.len() - raw_contents.trim_start().len();
+            let trim_end_idx = raw_contents.trim_end().len().max(trim_start_idx);
+
+            let contents = &raw_contents[trim_start_idx..trim_end_idx];
+
             // Keep searching until we find the next item
             if !contents.is_empty() && !contents.starts_with("//") && !contents.starts_with("#[") {
                 break;
@@ -89,7 +109,11 @@ impl<'tcx> LateLintPass<'tcx> for FourForwardSlashes {
                 let bounds = file.line_bounds(line);
                 let line_span = Span::with_root_ctxt(bounds.start, bounds.end);
                 span = line_span.to(span);
-                bad_comments.push((line_span, contents));
+                bad_comments.push(BadDocComment {
+                    original: raw_contents,
+                    span: line_span,
+                    sugg_range: trim_start_idx + 1..trim_end_idx,
+                });
             }
         }
 
@@ -121,7 +145,7 @@ impl<'tcx> LateLintPass<'tcx> for FourForwardSlashes {
                             // It's a little unfortunate but the span includes the `\n` yet the contents
                             // do not, so we must add it back. If some codebase uses `\r\n` instead they
                             // will need normalization but it should be fine
-                            .map(|(span, c)| (span, c.replacen("////", "///", 1) + "\n"))
+                            .map(|c| (c.span, format!("{}\n", c.suggestion())))
                             .collect(),
                         Applicability::MachineApplicable,
                     );
